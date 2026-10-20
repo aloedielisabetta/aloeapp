@@ -170,6 +170,17 @@ export interface LaborRecord {
   notes?: string;
 }
 
+export interface Appointment {
+  id: string;
+  workspaceId: string;
+  patientId: string;
+  salespersonId?: string;
+  date: string; // YYYY-MM-DD
+  time: string; // HH:mm (24hr)
+  note?: string;
+  createdAt?: string;
+}
+
 export interface AppData {
   patients: Patient[];
   products: Product[];
@@ -182,4 +193,6 @@ export interface AppData {
   workspaceUsers: WorkspaceUser[];
   rawMaterials: RawMaterial[];
   laborRecords: LaborRecord[];
+  appointments: Appointment[];
 }
+

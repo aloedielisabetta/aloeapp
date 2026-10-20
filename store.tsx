@@ -3,7 +3,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import {
   AppData, Patient, Product, Order, Recipe,
   CityFolder, ModifierGroup, Salesperson,
-  GeneralCost, Workspace, WorkspaceUser, UserRole, RawMaterial, LaborRecord
+  GeneralCost, Workspace, WorkspaceUser, UserRole, RawMaterial, LaborRecord, Appointment
 } from './types';
 import { supabase } from './supabase';
 import { createClient } from '@supabase/supabase-js';
@@ -15,9 +15,13 @@ interface AppContextType extends AppData {
   setCurrentUser: (u: { role: UserRole; id?: string; name?: string; salespersonId?: string } | null) => void;
   isLoadingProfile: boolean;
 
-  addPatient: (p: Omit<Patient, 'id' | 'workspaceId'>) => Promise<void>;
+  addPatient: (p: Omit<Patient, 'id' | 'workspaceId'>) => Promise<Patient | undefined>;
   updatePatient: (p: Patient) => Promise<void>;
   deletePatient: (id: string) => Promise<void>;
+
+  addAppointment: (a: Omit<Appointment, 'id' | 'workspaceId'>) => Promise<void>;
+  updateAppointment: (a: Appointment) => Promise<void>;
+  deleteAppointment: (id: string) => Promise<void>;
 
   addOrder: (o: Omit<Order, 'id' | 'workspaceId'>) => Promise<void>;
   updateOrder: (o: Order) => Promise<void>;
@@ -137,6 +141,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [workspaceUsers, setWorkspaceUsers] = useState<WorkspaceUser[]>([]);
   const [rawMaterials, setRawMaterials] = useState<RawMaterial[]>([]);
   const [laborRecords, setLaborRecords] = useState<LaborRecord[]>([]);
+  const [appointments, setAppointments] = useState<Appointment[]>([]);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -270,11 +275,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return (data || []).map(toCamel);
       };
 
-      const [p, pr, o, r, c, m, s, g, u, rm, lr] = await Promise.all([
+      const [p, pr, o, r, c, m, s, g, u, rm, lr, appts] = await Promise.all([
         fetchT('patients'), fetchT('products'), fetchT('orders'), fetchT('recipes'),
         fetchT('city_folders'), fetchT('modifier_groups'), fetchT('salespersons'),
         fetchT('general_costs'), fetchT('workspace_users'), fetchT('raw_materials'),
-        fetchT('labor_records')
+        fetchT('labor_records'), fetchT('appointments')
       ]);
 
       // Sanitize orders: ensure items is always an array, and each item has selectedModifiers as string[]
@@ -322,6 +327,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setRecipes(sanitizedRecipes); setCities(c);
       setModifierGroups(m); setSalespersons(s); setGeneralCosts(g); setWorkspaceUsers(u); setRawMaterials(rm);
       setLaborRecords(lr || []);
+      setAppointments(appts || []);
       console.log("Sync completed successfully.");
     } catch (e) {
       console.error("Global sync exception:", e);
@@ -343,6 +349,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const { error } = await supabase.from('patients').insert(toSnake(patientData));
     if (error) throw error;
     setPatients(prev => [...prev, patientData as Patient]);
+    return patientData as Patient;
   };
 
   const updatePatient = async (p: Patient) => {
@@ -485,6 +492,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const { error } = await supabase.from('labor_records').delete().eq('id', id);
     if (error) throw error;
     setLaborRecords(prev => prev.filter(r => r.id !== id));
+  };
+
+  const addAppointment = async (a: Omit<Appointment, 'id' | 'workspaceId'>) => {
+    if (!currentWorkspace) return;
+    const newA: Appointment = {
+      ...a,
+      id: crypto.randomUUID(),
+      workspaceId: currentWorkspace.id,
+      salespersonId: a.salespersonId || (currentUser?.role === 'collaborator' ? currentUser.salespersonId : undefined)
+    };
+    const { error } = await supabase.from('appointments').insert(toSnake(newA));
+    if (error) throw error;
+    setAppointments(prev => [...prev, newA]);
+  };
+
+  const updateAppointment = async (a: Appointment) => {
+    const updated: Appointment = {
+      ...a,
+      salespersonId: a.salespersonId || undefined
+    };
+    const { error } = await supabase.from('appointments').update(toSnake(updated)).eq('id', a.id);
+    if (error) throw error;
+    setAppointments(prev => prev.map(item => item.id === a.id ? updated : item));
+  };
+
+  const deleteAppointment = async (id: string) => {
+    const { error } = await supabase.from('appointments').delete().eq('id', id);
+    if (error) throw error;
+    setAppointments(prev => prev.filter(item => item.id !== id));
   };
 
   const addWorkspaceUser = async (u: Omit<WorkspaceUser, 'id' | 'workspaceId'> & { password?: string }) => {
@@ -678,10 +714,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   return (
     <AppContext.Provider value={{
-      patients, products, orders, recipes, cities, modifierGroups, salespersons, generalCosts, workspaceUsers, rawMaterials, laborRecords,
+      patients, products, orders, recipes, cities, modifierGroups, salespersons, generalCosts, workspaceUsers, rawMaterials, laborRecords, appointments,
       addPatient, updatePatient, deletePatient, addOrder, updateOrder, deleteOrder, addProduct, updateProduct, deleteProduct,
       addRecipe, updateRecipe, deleteRecipe, addCity, deleteCity, addSalesperson, updateSalesperson, deleteSalesperson, addGeneralCost, deleteGeneralCost,
       addLaborRecord, deleteLaborRecord,
+      addAppointment, updateAppointment, deleteAppointment,
       addWorkspaceUser, updateWorkspaceUser, deleteWorkspaceUser, setWorkspaceUsers, addModifierGroup, updateModifierGroup, deleteModifierGroup, addRawMaterial, updateRawMaterial, deleteRawMaterial,
       createWorkspace, updateWorkspace, deleteCurrentWorkspace, currentWorkspace, setCurrentWorkspace, currentUser, setCurrentUser, workspaces, setWorkspaces, isSyncing, syncData, signOut, isLoadingProfile
     }}>
